@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HMO Lab Results Upload Portal</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #f4f6f9;
+      color: #1f2937;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+    }
+    .container {
+      background: #ffffff;
+      padding: 32px;
+      border-radius: 10px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+      width: 100%;
+      max-width: 440px;
+    }
+    h1 {
+      font-size: 1.35rem;
+      margin-top: 0;
+      margin-bottom: 8px;
+    }
+    p.subtitle {
+      font-size: 0.9rem;
+      color: #6b7280;
+      margin-top: 0;
+      margin-bottom: 24px;
+    }
+    label {
+      display: block;
+      font-size: 0.9rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    input[type="text"],
+    input[type="file"] {
+      width: 100%;
+      padding: 10px;
+      margin-bottom: 18px;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      box-sizing: border-box;
+      font-size: 0.95rem;
+    }
+    button {
+      width: 100%;
+      padding: 11px;
+      background-color: #2563eb;
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled {
+      background-color: #93c5fd;
+      cursor: not-allowed;
+    }
+    #status {
+      margin-top: 18px;
+      padding: 12px;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      display: none;
+      word-break: break-word;
+    }
+    .info { background-color: #eff6ff; color: #1e40af; }
+    .success { background-color: #ecfdf5; color: #065f46; }
+    .error { background-color: #fef2f2; color: #991b1b; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>HMO Blood Test Upload Portal</h1>
+    <p class="subtitle">Authorized external laboratories only</p>
+
+    <form id="uploadForm">
+      <label for="labId">Laboratory ID</label>
+      <input type="text" id="labId" placeholder="e.g. lab-001" required>
+
+      <label for="fileInput">Blood Test Result (JSON)</label>
+      <input type="file" id="fileInput" accept=".json,application/json" required>
+
+      <button type="submit" id="submitBtn">Upload File</button>
+    </form>
+
+    <div id="status"></div>
+  </div>
+
+  <script>
+    const UPLOAD_API_URL = "http://localhost:5000/request-upload";
+
+    const form = document.getElementById("uploadForm");
+    const statusBox = document.getElementById("status");
+    const submitBtn = document.getElementById("submitBtn");
+
+    function setStatus(message, type) {
+      statusBox.textContent = message;
+      statusBox.className = type;
+      statusBox.style.display = "block";
+    }
+
+    async function computeSha256Base64(arrayBuffer) {
+      const hashBuffer = await crypto.subtle.digest("SHA-256", arrayBuffer);
+      const bytes = new Uint8Array(hashBuffer);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      return btoa(binary);
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+
+      const labId = document.getElementById("labId").value.trim();
+      const file = document.getElementById("fileInput").files[0];
+
+      if (!labId || !file) {
+        setStatus("Please provide both a Laboratory ID and a JSON file.", "error");
+        return;
+      }
+
+      submitBtn.disabled = true;
+      setStatus("Calculating file checksum...", "info");
+
+      try {
+        const buffer = await file.arrayBuffer();
+        const checksum = await computeSha256Base64(buffer);
+
+        setStatus("Requesting upload authorization...", "info");
+        const authRes = await fetch(UPLOAD_API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            lab_id: labId,
+            checksum_sha256: checksum
+          })
+        });
+
+        const authData = await authRes.json();
+        if (!authRes.ok) {
+          throw new Error(authData.error || "Authorization failed");
+        }
+
+        setStatus("Uploading directly to S3...", "info");
+        const s3Res = await fetch(authData.upload_url, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            "x-amz-checksum-sha256": checksum
+          },
+          body: buffer
+        });
+
+        if (!s3Res.ok) {
+          throw new Error("S3 rejected the upload (HTTP " + s3Res.status + ")");
+        }
+
+        setStatus("Upload completed. Object key: " + authData.object_key, "success");
+        form.reset();
+      } catch (err) {
+        setStatus("Error: " + err.message, "error");
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
