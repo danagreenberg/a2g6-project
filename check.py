@@ -1,10 +1,16 @@
 import json
 import boto3
+from botocore.exceptions import ClientError
 
 s3 = boto3.client("s3")
 LANDING = "a2g6-landing"
+CLEAN = "a2g6-clean"
 REQUIRED = ["test_id", "lab_id", "patient_id", "timestamp", "results"]
 MIN_SIZE, MAX_SIZE = 50, 100_000
+RANGES = {"hemoglobin": (3, 25), "wbc": (0.5, 100),
+          "platelets": (5, 1500), "glucose": (20, 1000)}
+BAD_PATTERNS = ["<script", "javascript:", "drop table", ";--"]
+EICAR_MARK = b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE"
 
 def check_1_json(body):
     try:
@@ -18,6 +24,36 @@ def check_1_json(body):
 def check_2_size(size):
     return None if MIN_SIZE <= size <= MAX_SIZE else "check2"
 
+def check_3_content(body, data):
+    if EICAR_MARK in body:
+        return "check3"
+    for name, value in data["results"].items():
+        if name not in RANGES or not isinstance(value, (int, float)):
+            return "check3"
+        low, high = RANGES[name]
+        if not low <= value <= high:
+            return "check3"
+    for v in data.values():
+        if isinstance(v, str):
+            low_v = v.lower()
+            if v[:1] in "=+@" or any(p in low_v for p in BAD_PATTERNS):
+                return "check3"
+    return None
+
+def check_4_lab(key, data):
+    return None if key.split("/")[1] == data["lab_id"] else "check4"
+
+def check_5_replay(data):
+    try:
+        s3.head_object(Bucket=CLEAN, Key=f"{data['lab_id']}/{data['test_id']}.json")
+        return "check5"
+    except ClientError:
+        return None
+
+def check_6_workflow(key):
+    head = s3.head_object(Bucket=LANDING, Key=key, ChecksumMode="ENABLED")
+    return None if head.get("ChecksumSHA256") else "check6"
+
 resp = s3.list_objects_v2(Bucket=LANDING, Prefix="incoming/")
 for obj in resp.get("Contents", []):
     key, size = obj["Key"], obj["Size"]
@@ -27,5 +63,8 @@ for obj in resp.get("Contents", []):
     if r2: fails.append(r2)
     data, r1 = check_1_json(body)
     if r1: fails.append(r1)
+    if data:
+        for r in (check_3_content(body, data), check_4_lab(key, data),
+                  check_5_replay(data), check_6_workflow(key)):
+            if r: fails.append(r)
     print(key, "OK" if not fails else "FAIL: " + "-".join(fails))
-
