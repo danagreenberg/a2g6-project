@@ -1,0 +1,12 @@
+{
+  "test_id": "BT-2026-0104",
+  "lab_id": "lab-001",
+  "patient_id": "P-20414",
+  "timestamp": "2026-12-16T12:10:00Z",
+  "results": {
+    "hemoglobin": 999.0,
+    "wbc": 6.5,
+    "platelets": 250,
+    "glucose": 91
+  }
+}

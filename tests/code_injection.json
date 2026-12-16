@@ -1,0 +1,12 @@
+{
+  "test_id": "BT-2026-0105",
+  "lab_id": "lab-001",
+  "patient_id": "<script>alert('xss')</script>",
+  "timestamp": "2026-12-16T12:15:00Z",
+  "results": {
+    "hemoglobin": 13.9,
+    "wbc": 6.1,
+    "platelets": 235,
+    "glucose": 88
+  }
+}
