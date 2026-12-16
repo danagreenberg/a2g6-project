@@ -10,7 +10,7 @@ app = Flask(__name__)
 
 AWS_REGION = os.environ.get("AWS_REGION", "us-east-1")
 LANDING_BUCKET = os.environ.get("LANDING_BUCKET", "a2g6-landing")
-PORTAL_ORIGIN = os.environ.get("PORTAL_ORIGIN", "*")
+PORTAL_ORIGIN = os.environ.get("PORTAL_ORIGIN", "https://s3.amazonaws.com")
 
 AUTHORIZED_LABS = {
     "lab-001",
@@ -25,7 +25,11 @@ CORS(app, origins=[PORTAL_ORIGIN])
 s3_client = boto3.client(
     "s3",
     region_name=AWS_REGION,
-    config=Config(signature_version="s3v4"),
+    endpoint_url="https://s3.amazonaws.com",
+    config=Config(
+        signature_version="s3v4",
+        s3={"addressing_style": "path"},
+    ),
 )
 
 
@@ -66,6 +70,7 @@ def request_upload():
                 "Key": object_key,
                 "ContentType": "application/json",
                 "ChecksumSHA256": checksum_sha256,
+                "IfNoneMatch": "*",
             },
             ExpiresIn=PRESIGNED_URL_TTL,
         )

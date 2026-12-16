@@ -157,7 +157,8 @@
           method: "PUT",
           headers: {
             "Content-Type": "application/json",
-            "x-amz-checksum-sha256": checksum
+            "x-amz-checksum-sha256": checksum,
+            "If-None-Match": "*"
           },
           body: buffer
         });
