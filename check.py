@@ -18,7 +18,6 @@ RANGES = {"hemoglobin": (3, 25), "wbc": (0.5, 100),
 BAD_PATTERNS = ["<script", "javascript:", "drop table", ";--"]
 EICAR_MARK = b"EICAR-STANDARD-ANTIVIRUS-TEST-FILE"
 
-# Or's email function; until it exists, just print
 try:
     from alert_email import send_alert_email
 except ImportError:
